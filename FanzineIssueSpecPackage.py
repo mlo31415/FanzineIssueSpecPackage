@@ -1511,8 +1511,15 @@ class FanzineIssueInfo:
     def Pagecount(self) -> int:
         return self._Pagecount if self._Pagecount > 0 else 1
     @Pagecount.setter
-    def Pagecount(self, val: int) -> None:                      
+    def Pagecount(self, val: int) -> None:
         self._Pagecount=val
+
+    # .....................
+    # Pagecount reports a minimum of one page, so an issue whose index page gives no page count cannot be told from a
+    # one-page issue through it.  This reports what was actually read, and is 0 for an issue with no page count at all.
+    @property
+    def RawPagecount(self) -> int:
+        return self._Pagecount
 
     # .....................
     @property
