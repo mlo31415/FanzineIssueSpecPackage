@@ -468,6 +468,16 @@ class FanzineDate:
     # complete=True means that *all* the input string must be part of the date
     @classmethod
     def Match(cls, s: str, strict: bool=False, complete: bool=True):
+        # A "?" that replaces the final digit of a year marks a decade: "197?"/"7?"/"/7?" -> 1970, uncertain.
+        if s is not None:
+            m=re.match(r"^\s*/?\s*(\d{1,4})\?\s*$", s)
+            if m is not None:
+                y=ValidFannishYear(m.groups()[0]+"0")   # the "?" stands for the unknown final digit
+                if y != "0":
+                    self=cls()
+                    self.Year=y
+                    self.Uncertain=True
+                    return self
         # A trailing "?" marks an uncertain date: strip it, parse the remainder, and flag the result.
         uncertain=False
         if s is not None and s.rstrip().endswith("?"):
@@ -654,6 +664,25 @@ class FanzineDate:
                 self.Year=by
                 self.Month=bm
                 self.Day=bd
+                return self
+
+        # Compact index date forms the standard parser misses: a month or season name joined to a
+        # 2- or 4-digit year by "-" or "/", e.g. "Nov-64", "NOV/64", "WIN/43", "Spr/1980".
+        m=re.match(r"^([A-Za-z]{3,})\s*[-/]\s*(\d\d|\d\d\d\d)$", dateText)
+        if m is not None:
+            mo=InterpretMonth(m.groups()[0])
+            y=ValidFannishYear(m.groups()[1])
+            if mo is not None and y != "0":
+                self.Year=y
+                self.Month=mo
+                return self
+
+        # A bare year with a leading slash, e.g. "/79", "/80", "/1980".
+        m=re.match(r"^/\s*(\d\d|\d\d\d\d)$", dateText)
+        if m is not None:
+            y=ValidFannishYear(m.groups()[0])
+            if y != "0":
+                self.Year=y
                 return self
 
         # Try dateutil's parser on the string
