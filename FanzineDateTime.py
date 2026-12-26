@@ -32,6 +32,7 @@ class FanzineDate:
         self._MonthDayText=None
         self._DayText=None
         self._DateText=None
+        self._Uncertain=False
 
         if DateText is not None and len(DateText) > 0:
             self.Match(DateText)
@@ -154,6 +155,7 @@ class FanzineDate:
         self._DayText=other._DayText
         self._MonthDayText=other._MonthDayText
         self._LongDates=other._LongDates        # Used only to coerce the __str__ to use long dates one time only
+        self._Uncertain=other._Uncertain
 
     # .....................
     @property
@@ -290,6 +292,17 @@ class FanzineDate:
     def MonthDayText(self,val):
         self._MonthDayText=val
 
+    # .....................
+    # True when the date is known to be uncertain.  Displayed as a trailing "?".
+    # Deliberately ignored by __eq__, __ne__, __lt__, __hash__ and all the Sort/Format helpers,
+    # so uncertainty never affects equality or sorting.
+    @property
+    def Uncertain(self) -> bool:
+        return self._Uncertain
+    @Uncertain.setter
+    def Uncertain(self, val: bool) -> None:
+        self._Uncertain=bool(val)
+
     @property
     def SortYearMonth(self) -> str:
         return f"{self.Year}_{str(self.MonthNum):02}"
@@ -355,6 +368,13 @@ class FanzineDate:
     # .......................
     # Convert the FanzineIssueSpec into a pretty string for display or printing
     def __str__(self) -> str:
+        s=self._FormatStr()
+        if self._Uncertain and not self.IsEmpty():
+            s+="?"
+        return s
+
+    # Produce the date string without the uncertainty marker.  (This is the original __str__ body.)
+    def _FormatStr(self) -> str:
         # y, m, d will be None if there is no data; yt, mt, dt will contain the display text or ""
         y=self.Year
         yt=str(y) if y is not None else ""
@@ -448,6 +468,18 @@ class FanzineDate:
     # complete=True means that *all* the input string must be part of the date
     @classmethod
     def Match(cls, s: str, strict: bool=False, complete: bool=True):
+        # A trailing "?" marks an uncertain date: strip it, parse the remainder, and flag the result.
+        uncertain=False
+        if s is not None and s.rstrip().endswith("?"):
+            uncertain=True
+            s=s.rstrip()[:-1]
+        self=cls._MatchCore(s, strict=strict, complete=complete)
+        if uncertain and not self.IsEmpty():
+            self.Uncertain=True
+        return self
+
+    @classmethod
+    def _MatchCore(cls, s: str, strict: bool=False, complete: bool=True):
         self=cls()
 
         # Whitespace is not a date...
@@ -703,6 +735,11 @@ class FanzineDateRange:
                 s=MonthName(d1.MonthNum)+" "+str(d1.Day)+"-"+MonthName(d2.MonthNum)+" "+str(d2.Day)+", "+str(d1.Year)
         else:
             s=str(d1)+"-"+str(d2)
+
+        # The different-year and single-endpoint forms already carry each endpoint's own "?" via
+        # str(); the collapsed same-year forms print the year once, so add a trailing "?" here.
+        if d1 is not None and d2 is not None and d1.Year == d2.Year and (d1.Uncertain or d2.Uncertain):
+            s+="?"
 
         if self._cancelled:
             if self._useMarkupForCancelled:
