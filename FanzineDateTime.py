@@ -13,6 +13,12 @@ from HelpersPackage import CanonicizeColumnHeaders
 
 
 class FanzineDate:
+    # When True, an unqualified "Winter <year>" is read as December <year> rather than January <year>.
+    # Default False preserves the historical behaviour.  It is a class-level switch (not an instance
+    # attribute) because Match() is a classmethod that builds a fresh instance: set
+    # FanzineDate.DecemberWinter=True before parsing a batch whose winters mean December, then reset it.
+    DecemberWinter=False
+
     def __init__(self,
                  Year: int|str|None=None,
                  YearText: int|str|None=None,
@@ -64,8 +70,11 @@ class FanzineDate:
                 self._Year=2000+Int0(yt)
             self._Year=Int0(yt)
             if self.MonthText is not None and self.MonthText.lower().startswith("win"):
-                self._MonthNum=1        # Winter xxxx-yy is always assumed to be January yy and not December xxxx
-                self._Year+=1
+                if FanzineDate.DecemberWinter:
+                    self._MonthNum=12   # Winter xxxx-yy read as December of the first year (xxxx)
+                else:
+                    self._MonthNum=1    # Winter xxxx-yy is always assumed to be January yy and not December xxxx
+                    self._Year+=1
 
         # Numeric DayText values should be stored as day and not as daytext
         if DayText is not None:
@@ -621,9 +630,11 @@ class FanzineDate:
 
         # There are a few annoying entries of the form "Winter 1951-52"  They all *appear* to mean something like January 1952
         # We'll try to handle this case
-        m=re.match(r"^Winter[,\s]+\d\d\d\d\s*-\s*(\d\d)$", dateText)
-        if m is not None and len(m.groups()) == 1:
-            return cls(Year=int(m.groups()[0]), Month=1, MonthText="Winter")  # Use the second part (the 4-digit year)
+        m=re.match(r"^Winter[,\s]+(\d\d\d\d)\s*-\s*(\d\d)$", dateText)
+        if m is not None and len(m.groups()) == 2:
+            if cls.DecemberWinter:
+                return cls(Year=int(m.groups()[0]), Month=12, MonthText="Winter")   # December of the first year
+            return cls(Year=int(m.groups()[1]), Month=1, MonthText="Winter")        # Use the second part (the 4-digit year)
 
         # There are the equally annoying entries Month-Month year (e.g., 'June - July 2001') and Month/Month year.
         # These will be taken to mean the first month
@@ -1117,7 +1128,10 @@ def MonthNameToInt(text: str) -> int|None:
             return m1
 
     with suppress(Exception):
-        return monthConversionTable[text]
+        v=monthConversionTable[text]
+        if text in ("winter", "win") and FanzineDate.DecemberWinter:
+            return 12            # "Winter" means December of the stated year, not January
+        return v
 
     return None
 
