@@ -13,12 +13,6 @@ from HelpersPackage import CanonicizeColumnHeaders
 
 
 class FanzineDate:
-    # When True, an unqualified "Winter <year>" is read as December <year> rather than January <year>.
-    # Default False preserves the historical behaviour.  It is a class-level switch (not an instance
-    # attribute) because Match() is a classmethod that builds a fresh instance: set
-    # FanzineDate.DecemberWinter=True before parsing a batch whose winters mean December, then reset it.
-    DecemberWinter=False
-
     def __init__(self,
                  Year: int|str|None=None,
                  YearText: int|str|None=None,
@@ -39,6 +33,7 @@ class FanzineDate:
         self._DayText=None
         self._DateText=None
         self._Uncertain=False
+        self._DecemberWinter=False      # When True, a "Winter" date yields MonthNum 12 (December) instead of 1
 
         if DateText is not None and len(DateText) > 0:
             self.Match(DateText)
@@ -70,11 +65,8 @@ class FanzineDate:
                 self._Year=2000+Int0(yt)
             self._Year=Int0(yt)
             if self.MonthText is not None and self.MonthText.lower().startswith("win"):
-                if FanzineDate.DecemberWinter:
-                    self._MonthNum=12   # Winter xxxx-yy read as December of the first year (xxxx)
-                else:
-                    self._MonthNum=1    # Winter xxxx-yy is always assumed to be January yy and not December xxxx
-                    self._Year+=1
+                self._MonthNum=1        # Winter xxxx-yy is always assumed to be January yy and not December xxxx
+                self._Year+=1
 
         # Numeric DayText values should be stored as day and not as daytext
         if DayText is not None:
@@ -114,7 +106,7 @@ class FanzineDate:
         if other._Year is None and other._MonthNum is None and other._Day is None:
             return False
         # OK, we know that both self and other have a non-None date element, so just check for equality
-        return self._Year == other._Year and self._MonthNum == other._MonthNum and self._Day == other._Day
+        return self._Year == other._Year and self.MonthNum == other.MonthNum and self._Day == other._Day
 
     # -----------------------------
     def __ne__(self, other: Self) -> bool:
@@ -142,12 +134,13 @@ class FanzineDate:
             return False
         if self._Year != other._Year:
             return self._Year < other._Year
-        if self._MonthNum is None:
+        sm, om=self.MonthNum, other.MonthNum    # the derived month (Winter -> 1 or 12 per DecemberWinter)
+        if sm is None:
             return True
-        if other._MonthNum is None:
+        if om is None:
             return False
-        if self._MonthNum != other._MonthNum:
-            return self._MonthNum < other._MonthNum
+        if sm != om:
+            return sm < om
         if self._Day is None:
             return True
         if other._Day is None:
@@ -205,7 +198,17 @@ class FanzineDate:
         return MonthName(self._MonthNum)
     @property
     def MonthNum(self) -> int:
+        # "Winter" has no month of its own: it yields January (1) by default, or December (12) when
+        # this instance's DecemberWinter flag is set.  The stored MonthText still reads "Winter".
+        if self._MonthText is not None and self._MonthText.lower().startswith("win"):
+            return 12 if self._DecemberWinter else 1
         return self._MonthNum
+    @property
+    def DecemberWinter(self) -> bool:
+        return self._DecemberWinter
+    @DecemberWinter.setter
+    def DecemberWinter(self, val: bool) -> None:
+        self._DecemberWinter=val
     @property
     def Month(self) -> int:
         raise AttributeError("FanzineDate.Month getter should never be called.")
@@ -561,7 +564,7 @@ class FanzineDate:
                     md=InterpretMonthDay(mtext)
                     if md is not None:
                         self.Year=ytext
-                        self.Month=md[0]
+                        self.Month=(md[0], "Winter") if mtext.strip().lower().startswith("win") else md[0]  # keep "Winter" so MonthNum can derive Jan/Dec
                         self.Day=md[1]
                         return self
 
@@ -630,11 +633,9 @@ class FanzineDate:
 
         # There are a few annoying entries of the form "Winter 1951-52"  They all *appear* to mean something like January 1952
         # We'll try to handle this case
-        m=re.match(r"^Winter[,\s]+(\d\d\d\d)\s*-\s*(\d\d)$", dateText)
-        if m is not None and len(m.groups()) == 2:
-            if cls.DecemberWinter:
-                return cls(Year=int(m.groups()[0]), Month=12, MonthText="Winter")   # December of the first year
-            return cls(Year=int(m.groups()[1]), Month=1, MonthText="Winter")        # Use the second part (the 4-digit year)
+        m=re.match(r"^Winter[,\s]+\d\d\d\d\s*-\s*(\d\d)$", dateText)
+        if m is not None and len(m.groups()) == 1:
+            return cls(Year=int(m.groups()[0]), Month=1, MonthText="Winter")  # Use the second part (the 4-digit year)
 
         # There are the equally annoying entries Month-Month year (e.g., 'June - July 2001') and Month/Month year.
         # These will be taken to mean the first month
@@ -685,7 +686,7 @@ class FanzineDate:
             y=ValidFannishYear(m.groups()[1])
             if mo is not None and y != "0":
                 self.Year=y
-                self.Month=mo
+                self.Month=(mo, "Winter") if m.groups()[0].lower().startswith("win") else mo  # keep "Winter" so MonthNum can derive Jan/Dec
                 return self
 
         # A bare year with a leading slash, e.g. "/79", "/80", "/1980".
@@ -1128,10 +1129,7 @@ def MonthNameToInt(text: str) -> int|None:
             return m1
 
     with suppress(Exception):
-        v=monthConversionTable[text]
-        if text in ("winter", "win") and FanzineDate.DecemberWinter:
-            return 12            # "Winter" means December of the stated year, not January
-        return v
+        return monthConversionTable[text]
 
     return None
 
