@@ -391,13 +391,14 @@ class FanzineDate:
         y=self.Year
         yt=str(y) if y is not None else ""
 
+        longdates=self._LongDates
+        self._LongDates=False       # LongDates only stays set for a single use of str()
         m=self.MonthNum
         mt=""
         if m is not None:
-            mt=MonthName(m, short=not self._LongDates) if m is not None else None
-        self._LongDates=False       # LongDates only stays set for a single use of str()
+            mt=MonthName(m, short=not longdates)
         if self._MonthText is not None:
-            mt=self.MonthText
+            mt=SeasonName(self._MonthText, short=not longdates)     # season -> short/long form (non-season text unchanged)
             m=0
 
         d=self.Day
@@ -564,7 +565,7 @@ class FanzineDate:
                     md=InterpretMonthDay(mtext)
                     if md is not None:
                         self.Year=ytext
-                        self.Month=(md[0], "Winter") if mtext.strip().lower().startswith("win") else md[0]  # keep "Winter" so MonthNum can derive Jan/Dec
+                        self.Month=(md[0], SeasonText(mtext)) if SeasonText(mtext) else md[0]  # keep the season name as text (MonthNum still derives)
                         self.Day=md[1]
                         return self
 
@@ -686,7 +687,7 @@ class FanzineDate:
             y=ValidFannishYear(m.groups()[1])
             if mo is not None and y != "0":
                 self.Year=y
-                self.Month=(mo, "Winter") if m.groups()[0].lower().startswith("win") else mo  # keep "Winter" so MonthNum can derive Jan/Dec
+                self.Month=(mo, SeasonText(m.groups()[0])) if SeasonText(m.groups()[0]) else mo  # keep the season name as text (MonthNum still derives)
                 return self
 
         # A bare year with a leading slash, e.g. "/79", "/80", "/1980".
@@ -1270,6 +1271,34 @@ def MonthName(month: int, short=False, middle=False) -> str:
     else:
         m="<invalid: "+str(month)+">"
     return m
+
+
+# ==============================================================================
+# Season names render by the same short/middle/long rules as months: 3-letter short forms, the
+# middle form equal to the short except Fall -> "Fall", and the full word long.  (short, middle, long)
+_SEASONS={"Winter": ("Win", "Win", "Winter"),
+          "Spring": ("Spr", "Spr", "Spring"),
+          "Summer": ("Sum", "Sum", "Summer"),
+          "Fall":   ("Fal", "Fall", "Fall"),
+          "Autumn": ("Aut", "Aut", "Autumn")}
+
+# Season words (any case, full or 3-letter) -> the canonical long season name stored as MonthText.
+_SEASON_TOKENS={"winter": "Winter", "win": "Winter",
+                "spring": "Spring", "spr": "Spring",
+                "summer": "Summer", "sum": "Summer",
+                "fall": "Fall", "fal": "Fall",
+                "autumn": "Autumn", "aut": "Autumn"}
+
+def SeasonText(token: str) -> str|None:
+    # A season word -> its canonical long name ("Winter", "Fall", ...), else None.
+    return _SEASON_TOKENS.get((token or "").strip().strip(",").lower())
+
+def SeasonName(season: str, short=False, middle=False) -> str:
+    # Render a canonical season name short/middle/long (see _SEASONS).  Non-season text is returned unchanged.
+    forms=_SEASONS.get((season or "").strip().title())
+    if forms is None:
+        return season
+    return forms[0] if short else forms[1] if middle else forms[2]
 
 
 # ==============================================================================
